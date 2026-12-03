@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ShakeTone" />
+  <title>ShakeTone — Zvonenie zatrasením mobilu</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">📳</div>
+        <div>
+          <h1>ShakeTone</h1>
+          <p class="brand-sub">Klikni ringtone &amp; zatras mobilom</p>
+        </div>
+      </div>
+      <button id="sensorBadge" class="sensor-badge status-idle" type="button" title="Stav senzora pohybu">
+        <span class="dot"></span>
+        <span id="sensorBadgeText">Aktivovať senzor</span>
+      </button>
+    </header>
+
+    <!-- HTTPS Warning (shown only on non-HTTPS non-localhost) -->
+    <section id="httpsWarning" class="alert-banner hidden" role="alert">
+      <strong>⚠️ Potrebné HTTPS pripojenie:</strong>
+      Mobilné prehliadače povoľujú senzor trasenia iba cez <code>https://</code> (GitHub Pages má HTTPS automaticky).
+    </section>
+
+    <!-- Active Shake Hub -->
+    <section id="shakeHub" class="hub-card" aria-live="polite">
+      <div class="hub-main">
+        <div id="phoneStage" class="phone-stage">
+          <div class="ripple"></div>
+          <div class="ripple ripple-2"></div>
+          <div id="selectedIcon" class="phone-icon">☎️</div>
+        </div>
+
+        <div class="hub-info">
+          <span class="hub-label">ZVOLENÝ RINGTONE</span>
+          <h2 id="selectedName">Klasický telefón</h2>
+          <p id="selectedSubtitle">Retro dvojitý zvonček</p>
+          <p id="shakeHint" class="shake-hint">Zatras mobilom a zazvoní!</p>
+        </div>
+      </div>
+
+      <!-- Real-time shake meter -->
+      <div class="meter-block">
+        <div class="meter-header">
+          <span>Sila trasenia</span>
+          <span id="shakeForceValue">0.0 m/s²</span>
+        </div>
+        <div class="meter-track">
+          <div id="meterFill" class="meter-fill"></div>
+          <div id="meterThreshold" class="meter-threshold" title="Prah spustenia"></div>
+        </div>
+      </div>
+
+      <!-- Action buttons -->
+      <div class="hub-actions">
+        <button id="enableMotionBtn" class="btn btn-primary" type="button">
+          <span>🔓</span>
+          <span>Aktivovať trasenie</span>
+        </button>
+        <button id="playStopBtn" class="btn btn-secondary" type="button">
+          <span id="playStopIcon">▶️</span>
+          <span id="playStopText">Prehrať</span>
+        </button>
+        <button id="testShakeBtn" class="btn btn-accent" type="button">
+          <span>📳</span>
+          <span>Test trasenia</span>
+        </button>
+      </div>
+
+      <!-- Sliders -->
+      <div class="controls-grid">
+        <label class="slider-control">
+          <div class="slider-label">
+            <span>Citlivosť trasenia</span>
+            <strong id="sensitivityText">Stredná</strong>
+          </div>
+          <input id="sensitivityRange" type="range" min="1" max="10" step="1" value="6" />
+        </label>
+
+        <label class="slider-control">
+          <div class="slider-label">
+            <span>Hlasitosť</span>
+            <strong id="volumeText">85 %</strong>
+          </div>
+          <input id="volumeRange" type="range" min="0" max="100" step="5" value="85" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Ringtone Selector Section -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h3>Vyber si ringtone</h3>
+          <p class="section-sub">Kliknutím vyberieš a vypočuješ zvonenie</p>
+        </div>
+        <label class="upload-pill" for="customAudioInput" title="Pridať vlastný MP3/WAV súbor">
+          <span>＋ Vlastný zvuk</span>
+          <input id="customAudioInput" type="file" accept="audio/*" hidden />
+        </label>
+      </div>
+
+      <div id="ringtoneGrid" class="ringtone-grid" role="list"></div>
+    </section>
+
+    <!-- Footer tip -->
+    <footer class="footer">
+      <p>Tip: Na iPhone najprv ťukni na <strong>Aktivovať trasenie</strong> a povoľ prístup k senzoru pohybu.</p>
+      <p class="footer-meta">ShakeTone • Pripravené pre GitHub Pages</p>
+    </footer>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
