@@ -103,8 +103,20 @@
       </div>
     </section>
 
+    <!-- Mode Switcher (Ringtones vs Full 88-key Piano) -->
+    <nav class="mode-tabs" role="tablist" aria-label="Výber zvukov">
+      <button id="tabRingtones" class="mode-tab active" type="button" role="tab" aria-selected="true" aria-controls="panelRingtones">
+        <span>🔔</span>
+        <span>Ringtony</span>
+      </button>
+      <button id="tabPiano" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="panelPiano">
+        <span>🎹</span>
+        <span>Klavír (88 tónov)</span>
+      </button>
+    </nav>
+
     <!-- Ringtone Selector Section -->
-    <section class="section">
+    <section id="panelRingtones" class="section" role="tabpanel" aria-labelledby="tabRingtones">
       <div class="section-header">
         <div>
           <h3>Vyber si ringtone</h3>
@@ -117,6 +129,30 @@
       </div>
 
       <div id="ringtoneGrid" class="ringtone-grid" role="list"></div>
+    </section>
+
+    <!-- Full 88-Key Piano Section -->
+    <section id="panelPiano" class="section hidden" role="tabpanel" aria-labelledby="tabPiano">
+      <div class="section-header">
+        <div>
+          <h3>Klavír — všetkých 88 tónov</h3>
+          <p class="section-sub">A0 až C8 • Ťukni na kláves a zatras mobilom</p>
+        </div>
+        <span id="pianoSelectedPill" class="piano-selected-pill">C4 • 261.6 Hz</span>
+      </div>
+
+      <!-- Octave quick jump -->
+      <div class="octave-bar" id="octaveBar" aria-label="Rýchly skok na oktávu"></div>
+
+      <!-- Scrollable 88-key piano keyboard -->
+      <div class="piano-frame">
+        <div id="pianoScroll" class="piano-scroll">
+          <div id="pianoKeys" class="piano-keys" role="group" aria-label="88 klávesov klavíra"></div>
+        </div>
+        <div class="piano-footer-hint">
+          <span>↔ Posúvaj klaviatúru do strán (všetkých 88 klávesov)</span>
+        </div>
+      </div>
     </section>
 
     <!-- Footer tip -->

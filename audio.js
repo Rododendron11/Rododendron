@@ -107,6 +107,51 @@ export const BUILTIN_RINGTONES = [
   },
 ];
 
+/* ---------------- All 88 Piano Keys (A0 to C8) ---------------- */
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const SHARP_SET = new Set(['C#', 'D#', 'F#', 'G#', 'A#']);
+const OCTAVE_COLORS = [
+  '#64748b', // 0
+  '#3b82f6', // 1
+  '#06b6d4', // 2
+  '#10b981', // 3
+  '#38bdf8', // 4 (middle C)
+  '#818cf8', // 5
+  '#a855f7', // 6
+  '#ec4899', // 7
+  '#f59e0b', // 8
+];
+
+export const PIANO_NOTES = Array.from({ length: 88 }, (_, idx) => {
+  const midi = 21 + idx; // 21 = A0, 60 = C4, 108 = C8
+  const noteName = NOTE_NAMES[midi % 12];
+  const octave = Math.floor(midi / 12) - 1;
+  const freq = Math.round(440 * Math.pow(2, (midi - 69) / 12) * 100) / 100;
+  const isSharp = SHARP_SET.has(noteName);
+  const label = `${noteName}${octave}`;
+  // Longer decay for low strings, crisper for high strings
+  const decaySec = Math.max(0.75, Math.min(3.0, 2.8 - ((midi - 21) / 87) * 1.95));
+
+  return {
+    id: `piano-${midi}`,
+    midi,
+    note: label,
+    noteName,
+    octave,
+    isSharp,
+    freq,
+    isPiano: true,
+    name: `Klavír ${label}`,
+    subtitle: `${octave}. oktáva • ${freq.toFixed(1)} Hz`,
+    category: `Oktáva ${octave}`,
+    icon: '🎹',
+    color: OCTAVE_COLORS[octave] || '#38bdf8',
+    durationMs: Math.round(decaySec * 1000),
+    play: (ctx, dest, track) => playPianoKey(ctx, dest, track, freq, decaySec),
+  };
+});
+
 class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -117,6 +162,7 @@ class AudioEngine {
     this.stopTimer = null;
     this.isPlaying = false;
     this.currentId = null;
+    this.currentIsPiano = false;
     this.onStateChange = null;
   }
 
@@ -194,18 +240,27 @@ class AudioEngine {
     const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     this.currentId = null;
+    this.currentIsPiano = false;
     if (wasPlaying && this.onStateChange) {
       this.onStateChange({ isPlaying: false, currentId: null });
     }
   }
 
-  playRingtone(ringtone) {
+  playRingtone(ringtone, { overlap = false } = {}) {
     if (!ringtone) return;
-    this.stop();
+
+    const allowPoly = overlap && ringtone.isPiano && this.currentIsPiano && this.activeNodes.length < 80;
+    if (!allowPoly) {
+      this.stop();
+    } else if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
 
     const ctx = this.ensureContext();
     this.isPlaying = true;
     this.currentId = ringtone.id;
+    this.currentIsPiano = Boolean(ringtone.isPiano);
     if (this.onStateChange) {
       this.onStateChange({ isPlaying: true, currentId: ringtone.id });
     }
@@ -551,4 +606,77 @@ function playDoorbell(ctx, dest, track) {
     playNote(ctx, dest, track, { freq: tone.freq * 2, start: tone.start, duration: 0.04, type: 'sine', gain: 0.14, attack: 0.003, release: tone.decay * 0.55 });
     playNote(ctx, dest, track, { freq: tone.freq * 3, start: tone.start, duration: 0.02, type: 'triangle', gain: 0.06, attack: 0.002, release: tone.decay * 0.3 });
   }
+}
+
+// 11. Realistic Acoustic Piano Note (supports all 88 keys A0-C8)
+function playPianoKey(ctx, dest, track, freq, decaySec) {
+  const now = ctx.currentTime + 0.005;
+  const nyquist = ctx.sampleRate / 2;
+
+  // Dynamic lowpass filter mimics string brightness fading after hammer strike
+  const filter = track(ctx.createBiquadFilter());
+  filter.type = 'lowpass';
+  const startCutoff = Math.min(nyquist * 0.85, Math.max(900, freq * 7.5));
+  const endCutoff = Math.min(nyquist * 0.7, Math.max(260, freq * 1.9));
+  filter.frequency.setValueAtTime(startCutoff, now);
+  filter.frequency.exponentialRampToValueAtTime(endCutoff, now + decaySec * 0.65);
+  filter.Q.setValueAtTime(0.9, now);
+
+  // Master note amplitude envelope
+  const env = track(ctx.createGain());
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.linearRampToValueAtTime(0.46, now + 0.006);
+  env.gain.exponentialRampToValueAtTime(0.18, now + Math.min(0.28, decaySec * 0.25));
+  env.gain.exponentialRampToValueAtTime(0.0001, now + decaySec);
+
+  filter.connect(env);
+  env.connect(dest);
+
+  // Harmonics with slight detune on unison pair for warm grand-piano resonance
+  const partials = [
+    { mult: 1, type: 'triangle', gain: 0.52, detune: -1.6 },
+    { mult: 1, type: 'sine', gain: 0.42, detune: 1.6 },
+    { mult: 2, type: 'sine', gain: 0.28, detune: 0.5 },
+    { mult: 3, type: 'sine', gain: 0.14, detune: -0.7 },
+    { mult: 4, type: 'sine', gain: 0.07, detune: 1.1 },
+    { mult: 5, type: 'sine', gain: 0.035, detune: 0 },
+  ];
+
+  // Boost upper harmonics slightly for very low bass notes so phone speakers reproduce them audibly
+  const lowBoost = freq < 110 ? 1.55 : freq < 200 ? 1.2 : 1.0;
+
+  for (const p of partials) {
+    const partialFreq = freq * p.mult;
+    if (partialFreq >= nyquist * 0.92) continue;
+
+    const osc = track(ctx.createOscillator());
+    const pGain = track(ctx.createGain());
+    osc.type = p.type;
+    osc.frequency.setValueAtTime(partialFreq, now);
+    osc.detune.setValueAtTime(p.detune, now);
+
+    const amp = p.mult > 1 ? p.gain * lowBoost : p.gain;
+    pGain.gain.setValueAtTime(amp, now);
+    // Higher harmonics decay faster than the fundamental
+    if (p.mult > 1) {
+      pGain.gain.exponentialRampToValueAtTime(0.0001, now + decaySec / (0.6 + p.mult * 0.45));
+    }
+
+    osc.connect(pGain);
+    pGain.connect(filter);
+    osc.start(now);
+    osc.stop(now + decaySec + 0.04);
+  }
+
+  // Subtle percussive hammer transient
+  const hammerOsc = track(ctx.createOscillator());
+  const hammerGain = track(ctx.createGain());
+  hammerOsc.type = 'triangle';
+  hammerOsc.frequency.setValueAtTime(Math.min(nyquist * 0.8, freq * 2.5 + 140), now);
+  hammerGain.gain.setValueAtTime(0.12, now);
+  hammerGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+  hammerOsc.connect(hammerGain);
+  hammerGain.connect(dest);
+  hammerOsc.start(now);
+  hammerOsc.stop(now + 0.03);
 }

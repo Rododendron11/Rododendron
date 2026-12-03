@@ -1,15 +1,21 @@
-import { BUILTIN_RINGTONES, audioEngine } from './audio.js';
+import { BUILTIN_RINGTONES, PIANO_NOTES, audioEngine } from './audio.js';
 
 const STORAGE_KEYS = {
   selectedId: 'shaketone_selected_id',
+  activeTab: 'shaketone_active_tab',
   sensitivity: 'shaketone_sensitivity',
   volume: 'shaketone_volume',
 };
+
+const ALL_PIANO_BY_ID = new Map(PIANO_NOTES.map((n) => [n.id, n]));
 
 // State
 const state = {
   ringtones: [...BUILTIN_RINGTONES],
   selectedId: localStorage.getItem(STORAGE_KEYS.selectedId) || BUILTIN_RINGTONES[0].id,
+  activeTab: localStorage.getItem(STORAGE_KEYS.activeTab) === 'piano' ? 'piano' : 'ringtones',
+  activeOctave: 4,
+  pianoScrolledOnce: false,
   sensitivity: Number(localStorage.getItem(STORAGE_KEYS.sensitivity) || 6), // 1 (hard shake) .. 10 (light shake)
   volume: Number(localStorage.getItem(STORAGE_KEYS.volume) || 85),
   motionEnabled: false,
@@ -20,14 +26,17 @@ const state = {
     typeof DeviceMotionEvent !== 'undefined' &&
     typeof DeviceMotionEvent.requestPermission === 'function',
   lastShakeAt: 0,
-  shakeCooldownMs: 1100,
+  shakeCooldownMs: 900,
   displayForce: 0,
   gravity: { x: 0, y: 0, z: 0, initialized: false },
 };
 
-// Ensure selectedId exists
-if (!state.ringtones.some((r) => r.id === state.selectedId)) {
+// Ensure selectedId exists across ringtones and piano keys
+if (!state.ringtones.some((r) => r.id === state.selectedId) && !ALL_PIANO_BY_ID.has(state.selectedId)) {
   state.selectedId = state.ringtones[0].id;
+}
+if (ALL_PIANO_BY_ID.has(state.selectedId)) {
+  state.activeOctave = ALL_PIANO_BY_ID.get(state.selectedId).octave;
 }
 
 // DOM refs
@@ -55,6 +64,14 @@ const els = {
   volumeText: document.getElementById('volumeText'),
   ringtoneGrid: document.getElementById('ringtoneGrid'),
   customAudioInput: document.getElementById('customAudioInput'),
+  tabRingtones: document.getElementById('tabRingtones'),
+  tabPiano: document.getElementById('tabPiano'),
+  panelRingtones: document.getElementById('panelRingtones'),
+  panelPiano: document.getElementById('panelPiano'),
+  pianoSelectedPill: document.getElementById('pianoSelectedPill'),
+  octaveBar: document.getElementById('octaveBar'),
+  pianoScroll: document.getElementById('pianoScroll'),
+  pianoKeys: document.getElementById('pianoKeys'),
   toast: document.getElementById('toast'),
 };
 
@@ -71,7 +88,11 @@ function showToast(message) {
 }
 
 function getSelectedRingtone() {
-  return state.ringtones.find((r) => r.id === state.selectedId) || state.ringtones[0];
+  return (
+    state.ringtones.find((r) => r.id === state.selectedId) ||
+    ALL_PIANO_BY_ID.get(state.selectedId) ||
+    state.ringtones[0]
+  );
 }
 
 /**
@@ -185,6 +206,150 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/* ---------------- Full 88-Key Piano UI ---------------- */
+
+const OCTAVE_ANCHORS = new Map(); // octave -> left offset in px
+
+function buildPianoKeyboard() {
+  els.pianoKeys.innerHTML = '';
+  OCTAVE_ANCHORS.clear();
+
+  let whiteIndex = 0;
+
+  for (const note of PIANO_NOTES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.id = note.id;
+    btn.dataset.octave = String(note.octave);
+    btn.setAttribute('aria-label', `${note.name} (${note.freq.toFixed(1)} Hz)`);
+
+    if (!note.isSharp) {
+      btn.className = `piano-key-white${note.noteName === 'C' ? ' is-c' : ''}`;
+      btn.innerHTML = `
+        <span class="key-note">${note.note}</span>
+        <span class="key-freq">${Math.round(note.freq)}</span>
+      `;
+      if (!OCTAVE_ANCHORS.has(note.octave)) {
+        OCTAVE_ANCHORS.set(note.octave, 4 + whiteIndex * 50);
+      }
+      whiteIndex += 1;
+    } else {
+      btn.className = 'piano-key-black';
+      btn.style.left = `${whiteIndex * 50 - 13}px`;
+      btn.innerHTML = `<span class="key-note">${note.note}</span>`;
+    }
+
+    btn.addEventListener('click', () => handleSelectPianoNote(note.id, btn));
+    els.pianoKeys.appendChild(btn);
+  }
+
+  // Build octave jump pills (0..8)
+  els.octaveBar.innerHTML = '';
+  for (let oct = 0; oct <= 8; oct += 1) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'octave-btn';
+    pill.dataset.octave = String(oct);
+    pill.textContent = oct === 4 ? 'Oktáva 4 (C4)' : `Oktáva ${oct}`;
+    pill.addEventListener('click', () => {
+      state.activeOctave = oct;
+      updateOctaveBarUI();
+      scrollPianoToOctave(oct, true);
+    });
+    els.octaveBar.appendChild(pill);
+  }
+
+  updatePianoSelectionUI();
+  updateOctaveBarUI();
+}
+
+function updatePianoSelectionUI() {
+  const active = getSelectedRingtone();
+  const isPiano = Boolean(active && active.isPiano);
+
+  if (isPiano) {
+    els.pianoSelectedPill.textContent = `${active.note} • ${active.freq.toFixed(1)} Hz`;
+  } else {
+    els.pianoSelectedPill.textContent = 'Vyber kláves';
+  }
+
+  const keyButtons = els.pianoKeys.querySelectorAll('button[data-id]');
+  for (const btn of keyButtons) {
+    const selected = btn.dataset.id === state.selectedId;
+    btn.classList.toggle('selected', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  }
+}
+
+function updateOctaveBarUI() {
+  const buttons = els.octaveBar.querySelectorAll('.octave-btn');
+  for (const btn of buttons) {
+    btn.classList.toggle('active', Number(btn.dataset.octave) === state.activeOctave);
+  }
+}
+
+function scrollPianoToOctave(octave, smooth = true) {
+  const anchor = OCTAVE_ANCHORS.get(octave);
+  if (typeof anchor !== 'number') return;
+  const targetLeft = Math.max(0, anchor - 24);
+  els.pianoScroll.scrollTo({
+    left: targetLeft,
+    behavior: smooth ? 'smooth' : 'auto',
+  });
+}
+
+function setActiveTab(tab) {
+  state.activeTab = tab === 'piano' ? 'piano' : 'ringtones';
+  localStorage.setItem(STORAGE_KEYS.activeTab, state.activeTab);
+
+  const isPiano = state.activeTab === 'piano';
+  els.tabRingtones.classList.toggle('active', !isPiano);
+  els.tabRingtones.setAttribute('aria-selected', String(!isPiano));
+  els.tabPiano.classList.toggle('active', isPiano);
+  els.tabPiano.setAttribute('aria-selected', String(isPiano));
+
+  els.panelRingtones.classList.toggle('hidden', isPiano);
+  els.panelPiano.classList.toggle('hidden', !isPiano);
+
+  if (isPiano && !state.pianoScrolledOnce) {
+    state.pianoScrolledOnce = true;
+    requestAnimationFrame(() => scrollPianoToOctave(state.activeOctave, false));
+  }
+}
+
+async function handleSelectPianoNote(id, keyEl) {
+  audioEngine.unlock();
+
+  const note = ALL_PIANO_BY_ID.get(id);
+  if (!note) return;
+
+  state.selectedId = id;
+  state.activeOctave = note.octave;
+  localStorage.setItem(STORAGE_KEYS.selectedId, id);
+
+  audioEngine.playRingtone(note, { overlap: true });
+
+  if (keyEl) {
+    keyEl.classList.add('pressed');
+    setTimeout(() => keyEl.classList.remove('pressed'), 150);
+  }
+
+  updateHubUI();
+  updatePianoSelectionUI();
+  updateOctaveBarUI();
+  renderRingtoneGrid();
+  showToast(`🎹 ${note.note} (${note.freq.toFixed(1)} Hz) — zatras mobilom!`);
+
+  if (!state.motionEnabled && state.motionSupported) {
+    if (state.needsPermissionPrompt && !state.permissionAsked) {
+      state.permissionAsked = true;
+      await requestMotionAccess();
+    } else if (!state.needsPermissionPrompt) {
+      startMotionListener();
+    }
+  }
+}
+
 /* ---------------- Ringtone Playback & Shake Trigger ---------------- */
 
 async function handleSelectRingtone(id) {
@@ -205,6 +370,7 @@ async function handleSelectRingtone(id) {
   }
 
   updateHubUI();
+  updatePianoSelectionUI();
   renderRingtoneGrid();
 
   // Opportunistically activate motion sensor on first ringtone tap
@@ -386,6 +552,7 @@ async function handleCustomAudioUpload(event) {
     state.selectedId = id;
     audioEngine.playRingtone(customRingtone);
     updateHubUI();
+    updatePianoSelectionUI();
     renderRingtoneGrid();
     showToast(`🎧 Pridaný: ${cleanName} — zatras mobilom!`);
   } catch (err) {
@@ -427,6 +594,12 @@ function init() {
   updateVolumeUI();
   updateHubUI();
   renderRingtoneGrid();
+  buildPianoKeyboard();
+  setActiveTab(state.activeTab);
+
+  // Tab switchers
+  els.tabRingtones.addEventListener('click', () => setActiveTab('ringtones'));
+  els.tabPiano.addEventListener('click', () => setActiveTab('piano'));
 
   // Wire controls
   els.enableMotionBtn.addEventListener('click', requestMotionAccess);
